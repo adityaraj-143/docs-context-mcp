@@ -18,7 +18,8 @@ docs_urls = {
     "openai": "platform.openai.com/docs",
 }
 
-async def search_web(query: str) -> dict | None :
+
+async def search_web(query: str) -> dict | None:
     payload = json.dumps({"q": query, "num": 2})
 
     headers = {
@@ -26,8 +27,8 @@ async def search_web(query: str) -> dict | None :
         "Content-Type": "application/json",
     }
 
-    async with httpx.AsyncClient() as client: 
-        try: 
+    async with httpx.AsyncClient() as client:
+        try:
             response = await client.post(
                 SERPER_URL, headers=headers, data=payload, timeout=30.0
             )
@@ -37,26 +38,46 @@ async def search_web(query: str) -> dict | None :
         except httpx.TimeoutException:
             return {"organic": []}
 
+
 async def fetch_url(url: str):
     async with httpx.AsyncClient() as client:
         try:
-            respone = await client.get(url, timeout=30.0)
-            soup = BeautifulSoup(respone.text, "html.parser")
+            response = await client.get(url, timeout=30.0, follow_redirects=True)
+            soup = BeautifulSoup(response.text, "html.parser")
             text = soup.getText()
             return text
         except httpx.TimeoutException:
             return "TimeoutError"
-            
+
 
 @mcp.tool()
-def get_docs():
-    ... 
+async def get_docs(query: str, library: str):
+    """
+          Search the latest docs for a given query and library.
+    Supports langchain, openai, and llama-index.
 
+    Args:
+      query: The query to search for (e.g. "Chroma DB")
+      library: The library to search in (e.g. "langchain")
 
+    Returns:
+      Text from the docs
+    """
+    if library not in docs_urls:
+        raise ValueError(f"Library {library} not supported by this tool")
 
-def main():
-    print("Hello from docs-context!")
+    query = f"site:{docs_urls[library]} {query}"
+    results = await search_web(query)
+
+    if not results or "organic" not in results or len(results["organic"]) == 0:
+        return "No results found"
+
+    text = ""
+    for result in results["organic"]:
+        text += await fetch_url(result["link"])
+        print(text)
+        return text[:8000]  # truncate to avoid giant responses
 
 
 if __name__ == "__main__":
-    main()
+    mcp.run(transport="stdio")
